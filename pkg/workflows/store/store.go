@@ -29,8 +29,11 @@ type TaskAttempt struct {
 	Error       *string
 }
 
+// TaskRun retains the task identity and execution kind captured at creation.
+// Later registration changes do not rewrite that identity.
 type TaskRun struct {
 	ID       string
+	TaskID   string
 	TaskName string
 	Input    json.RawMessage
 	Output   json.RawMessage
@@ -157,10 +160,37 @@ func (s *TaskStore) SetTasks(tasks []taskserver.Task) {
 	s.tasks = newTasks
 }
 
+// StartTaskRun creates a low-level run by name, retaining its registered identity
+// when available. Unknown names remain supported for internal callers; they do
+// not establish the registered admission required for an API operation.
 func (s *TaskStore) StartTaskRun(taskName string, input []byte, parentTaskRunID *string) *TaskRun {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	taskID := ""
+	isWorkflow := false
+	if task, ok := s.tasks[taskName]; ok {
+		taskID = task.ID
+		isWorkflow = task.IsWorkflow
+	}
+	return s.startTaskRun(taskName, taskID, isWorkflow, input, parentTaskRunID)
+}
+
+// StartRegisteredTaskRun resolves and admits a registered task under one lock.
+// Missing registration returns nil before a run is created or launched.
+func (s *TaskStore) StartRegisteredTaskRun(taskSlug string, input []byte, parentTaskRunID *string) *TaskRun {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	task := s.getTask(taskSlug)
+	if task == nil {
+		return nil
+	}
+	return s.startTaskRun(task.Name, task.ID, task.IsWorkflow, input, parentTaskRunID)
+}
+
+// startTaskRun requires s.mu to be held by its caller.
+func (s *TaskStore) startTaskRun(taskName, taskID string, isWorkflow bool, input []byte, parentTaskRunID *string) *TaskRun {
 	id := NewTaskRunID()
 
 	// Propagate the root task run ID from the parent. For root tasks (no
@@ -172,14 +202,10 @@ func (s *TaskStore) StartTaskRun(taskName string, input []byte, parentTaskRunID 
 		}
 	}
 
-	isWorkflow := false
-	if task, ok := s.tasks[taskName]; ok {
-		isWorkflow = task.IsWorkflow
-	}
-
 	now := s.now()
 	taskRun := &TaskRun{
 		ID:       id,
+		TaskID:   taskID,
 		TaskName: taskName,
 		Input:    input,
 		Status:   TaskRunStatusRunning,
@@ -397,18 +423,18 @@ func (s *TaskStore) GetTaskRuns(taskNameOrID string) []*TaskRun {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Resolve taskID to task name, matching by ID first, then by name
-	var taskName string
-	for _, task := range s.tasks {
-		if task.ID == taskNameOrID {
-			taskName = task.Name
+	// Genuine task IDs take precedence over names, including retired IDs.
+	matchID := false
+	for _, taskRun := range s.taskRuns {
+		if taskRun.TaskID != "" && taskRun.TaskID == taskNameOrID {
+			matchID = true
 			break
 		}
 	}
-	if taskName == "" {
+	if !matchID {
 		for _, task := range s.tasks {
-			if task.Name == taskNameOrID {
-				taskName = task.Name
+			if task.ID == taskNameOrID {
+				matchID = true
 				break
 			}
 		}
@@ -416,7 +442,7 @@ func (s *TaskStore) GetTaskRuns(taskNameOrID string) []*TaskRun {
 
 	taskRuns := make([]*TaskRun, 0)
 	for _, taskRun := range s.taskRuns {
-		if taskRun.TaskName == taskName {
+		if (matchID && taskRun.TaskID == taskNameOrID) || (!matchID && taskRun.TaskName == taskNameOrID) {
 			taskRuns = append(taskRuns, taskRun)
 		}
 	}
@@ -437,6 +463,11 @@ func (s *TaskStore) GetTask(taskID string) *Task {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	return s.getTask(taskID)
+}
+
+// getTask requires s.mu to be held by its caller.
+func (s *TaskStore) getTask(taskID string) *Task {
 	// Strip workflow prefix (e.g. "workflow-name/task-name") and match by
 	// plain task name so production slugs work against local dev.
 	var name string

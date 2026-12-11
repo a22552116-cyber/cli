@@ -171,22 +171,20 @@ func (c *Coordinator) StartTask(ctx context.Context, taskSlug string, input []by
 		return nil, err
 	}
 
-	task := c.store.GetTask(taskSlug)
-	if task == nil {
-		c.statusReporter.TaskNotFound(taskSlug)
-		return nil, &TaskNotFoundError{TaskSlug: taskSlug}
-	}
-
 	var parentTaskRunID *string
 	if parent != nil {
 		parentTaskRunID = &parent.ID
 	}
-	taskRun := c.store.StartTaskRun(task.Name, input, parentTaskRunID)
+	taskRun := c.store.StartRegisteredTaskRun(taskSlug, input, parentTaskRunID)
+	if taskRun == nil {
+		c.statusReporter.TaskNotFound(taskSlug)
+		return nil, &TaskNotFoundError{TaskSlug: taskSlug}
+	}
 	return c.launchTask(taskRun)
 }
 
 // launchTask starts the process for a prepared task run and watches it.
-// The task run must already exist in the store (created by StartTaskRun or
+// The task run must already exist in the store (created at admission or
 // reset by RetryTaskRun). The parent-active check uses taskRun.RootTaskRunID.
 func (c *Coordinator) launchTask(taskRun *store.TaskRun) (*store.TaskRun, error) {
 	socket, err := c.socketTracker.NewSocket()

@@ -119,12 +119,10 @@ func mapTaskAttemptDetails(taskRun *store.TaskRun) []workflowClient.TaskAttemptD
 	return details
 }
 
-func MapTaskRun(store *store.TaskStore, taskRun *store.TaskRun) *workflowClient.TaskRun {
-	task := store.GetTaskByName(taskRun.TaskName)
-
+func MapTaskRun(_ *store.TaskStore, taskRun *store.TaskRun) *workflowClient.TaskRun {
 	return &workflowClient.TaskRun{
 		Id:              taskRun.ID,
-		TaskId:          task.ID,
+		TaskId:          taskRun.TaskID,
 		Status:          mapTaskRunStatus(taskRun.Status),
 		StartedAt:       taskRun.StartedAt,
 		CompletedAt:     taskRun.CompletedAt,
@@ -134,9 +132,7 @@ func MapTaskRun(store *store.TaskStore, taskRun *store.TaskRun) *workflowClient.
 	}
 }
 
-func mapTaskRunDetails(store *store.TaskStore, taskRun *store.TaskRun) *workflowClient.TaskRunDetails {
-	task := store.GetTaskByName(taskRun.TaskName)
-
+func mapTaskRunDetails(_ *store.TaskStore, taskRun *store.TaskRun) *workflowClient.TaskRunDetails {
 	var results workflowClient.TaskRunResult
 	// ignore error, we will just return empty results
 	_ = json.Unmarshal(taskRun.Output, &results)
@@ -146,7 +142,7 @@ func mapTaskRunDetails(store *store.TaskStore, taskRun *store.TaskRun) *workflow
 
 	return &workflowClient.TaskRunDetails{
 		Id:              taskRun.ID,
-		TaskId:          task.ID,
+		TaskId:          taskRun.TaskID,
 		Status:          mapTaskRunStatus(taskRun.Status),
 		StartedAt:       taskRun.StartedAt,
 		CompletedAt:     taskRun.CompletedAt,

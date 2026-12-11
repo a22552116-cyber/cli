@@ -24,6 +24,8 @@ linters:
           pkg: ^github\.com/charmbracelet/bubbletea$
           msg: full-screen Bubble Tea programs must launch through runFullScreenTUI
   exclusions:
+    paths:
+      - e2e
     rules:
       - path: ^main\.go$
         text: os.Exit is only allowed in main.go
@@ -43,7 +45,6 @@ linters:
 formatters:
   enable:
     - gofmt
-
-issues:
-  exclude-dirs:
-    - e2e
+  exclusions:
+    paths:
+      - e2e

@@ -39,7 +39,7 @@ jobs:
         env:
           TEST_RESULT: ${{ needs.test.result }}
         run: |
-          if [[ "$TEST_RESULT" != "success" && "$TEST_RESULT" != "skipped" ]]; then
+          if [[ "$TEST_RESULT" != "success" ]]; then
             echo "Run Go Tests result: $TEST_RESULT"
             exit 1
           fi

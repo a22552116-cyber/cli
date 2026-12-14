@@ -1,32 +1,20 @@
+//go:build !windows
+
 package cfg
 
 import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"runtime"
 	"strings"
 )
-
-// Parse Windows version from output like "Microsoft Windows [Version 10.0.19044.2604]"
-var versionRegex = regexp.MustCompile(`\[Version ([.\d]+)`)
 
 func getOSInfo() string {
 	goos := runtime.GOOS
 	var osName, osVersion string
 
 	switch goos {
-	case "windows":
-		cmd := exec.Command("cmd", "ver")
-		output, err := cmd.Output()
-		if err == nil {
-			if versionRegex.Match(output) {
-				osVersion = versionRegex.FindStringSubmatch(string(output))[1]
-			}
-		}
-		osName = "Windows"
-
 	case "darwin":
 		cmd := exec.Command("sw_vers", "-productVersion")
 		output, err := cmd.Output()

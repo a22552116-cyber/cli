@@ -18,6 +18,57 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestMissingTaskRunReturnsHTTP404(t *testing.T) {
+	priorStore := store.NewTaskStore()
+	priorStore.SetTasks([]taskserver.Task{{Name: "test"}})
+	staleRun := priorStore.StartTaskRun("test", []byte(`[]`), nil)
+
+	// Restarting replaces the store. Only a run from the current store is accessible.
+	current := store.NewTaskStore()
+	current.SetTasks([]taskserver.Task{{Name: "test"}})
+	liveRun := current.StartTaskRun("test", []byte(`[]`), nil)
+	server, err := Start(NewHandler(nil, current, store.NewSignalStore(), logs.NewLogStore(), &websocket.Upgrader{}), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
+
+	_, port, err := net.SplitHostPort(server.Addr)
+	require.NoError(t, err)
+	client := &http.Client{Timeout: 5 * time.Second}
+	t.Cleanup(client.CloseIdleConnections)
+
+	for _, tc := range []struct {
+		name, id string
+		status   int
+	}{
+		{"previous store", staleRun.ID, http.StatusNotFound},
+		{"current store", liveRun.ID, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+server.Addr+"/v1/task-runs/"+tc.id, nil)
+			require.NoError(t, err)
+			req.Host = net.JoinHostPort("localhost", port)
+			resp, err := client.Do(req)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, resp.Body.Close()) }()
+			require.Equal(t, tc.status, resp.StatusCode)
+			require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+
+			if tc.status == http.StatusOK {
+				var detail workflows.TaskRunDetails
+				require.NoError(t, json.NewDecoder(resp.Body).Decode(&detail))
+				require.Equal(t, liveRun.ID, detail.Id)
+				return
+			}
+
+			var body struct {
+				Message string `json:"message"`
+			}
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+			require.Equal(t, "task run not found", body.Message)
+		})
+	}
+}
+
 func TestStartValidatesLocalRequests(t *testing.T) {
 	handler := NewHandler(nil, store.NewTaskStore(), store.NewSignalStore(), logs.NewLogStore(), &websocket.Upgrader{})
 	server, err := Start(handler, 0)

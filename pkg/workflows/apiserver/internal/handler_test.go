@@ -293,3 +293,7 @@ func TestListFlows(t *testing.T) {
 		require.Empty(t, internal.ListFlows(s, nil, 1, string(second[0].Cursor)))
 	})
 }
+
+func TestGetTaskRunReturnsNilForMissingID(t *testing.T) {
+	require.Nil(t, internal.GetTaskRun(store.NewTaskStore(), "trn-missing"))
+}
